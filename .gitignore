@@ -1,0 +1,6 @@
+# Build output and local settings
+*.exe
+*.pdb
+KurukuruMouse.ini
+WheelGestures.ini
+*.tmp
