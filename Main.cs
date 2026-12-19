@@ -141,6 +141,7 @@ internal sealed class Tray : ApplicationContext
     private Native.Point middleOrigin;
     private GestureApp targetApp;
     private bool desktop, swallowLeft, usedChord, leftWasHeld, rightDragActive;
+    private bool rightDragQueued;
     private IntPtr desktopForeground;
     private int wheelRemainder;
 
@@ -286,7 +287,7 @@ internal sealed class Tray : ApplicationContext
         if (message == RightUp && rightDragActive)
         {
             rightDragActive = false;
-            return Native.SendRightButton(false);
+            return false;
         }
         if (message == RightDown)
         {
@@ -326,7 +327,7 @@ internal sealed class Tray : ApplicationContext
         {
             if (!canTrack)
             {
-                BeginRightDrag(mouse.Time);
+                QueueRightDrag();
                 return false;
             }
             stroke.Move(mouse.Location, activeSettings.Distance);
@@ -382,6 +383,18 @@ internal sealed class Tray : ApplicationContext
         return false;
     }
 
+    private void QueueRightDrag()
+    {
+        if (rightDragQueued) return;
+        rightDragQueued = true;
+        Stroke pendingStroke = stroke;
+        dispatcher.BeginInvoke((MethodInvoker)delegate
+        {
+            rightDragQueued = false;
+            if (stroke == pendingStroke) BeginRightDrag(unchecked((uint)Environment.TickCount));
+        });
+    }
+
     private void BeginRightDrag(uint time)
     {
         rightDragTimer.Stop();
@@ -397,9 +410,18 @@ internal sealed class Tray : ApplicationContext
 
         Native.Point cursor;
         if (!Native.GetCursorPos(out cursor) || !IsTarget(target, cursor, desktop, desktopForeground)) return;
-        if (!Native.SendRightButton(true)) return;
+        Stroke pendingStroke = stroke;
         rightDragActive = true;
         stroke = null;
+        if (!Native.SendRightButton(true))
+        {
+            if (rightDragActive)
+            {
+                rightDragActive = false;
+                stroke = pendingStroke;
+            }
+            return;
+        }
         trail.End();
     }
 
