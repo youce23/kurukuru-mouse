@@ -7,7 +7,7 @@ internal static class TabSideCloser
 {
     private const int Children = 2, Descendants = 4;
     private const int AutomationId = 30011, ControlType = 30003, Name = 30005;
-    private const int IsSelected = 30079, InvokePattern = 10000;
+    private const int IsSelected = 30079, InvokePattern = 10000, SelectionItemPattern = 10010;
     private const int Tab = 50018, TabItem = 50019, Button = 50000;
     private static int busy;
 
@@ -59,21 +59,18 @@ internal static class TabSideCloser
                     : automation.CreatePropertyCondition(ControlType, Button));
                 for (int index = first; index < end; index++)
                 {
-                    UiElement button = explorer
-                        ? Keep(resources, items[index].FindFirst(Children, buttonCondition))
-                        : FindChromeCloseButton(items[index], buttonCondition, resources);
-                    if (button == null) return;
-                    Guid iid = typeof(UiInvoke).GUID;
-                    var close = Keep(resources, button.GetCurrentPatternAs(InvokePattern, ref iid) as UiInvoke);
-                    if (close == null) return;
+                    var close = FindClose(items[index], explorer, buttonCondition, resources);
+                    if (explorer && close == null) return;
                     closeButtons.Add(close);
                 }
 
                 // Each button belongs to a tab captured before any close requests are sent.
-                foreach (UiInvoke close in closeButtons)
+                for (int offset = 0; offset < closeButtons.Count; offset++)
                 {
                     if (!IsForeground(window) || !Equals(items[active].GetProperty(IsSelected), true)) return;
-                    close.Invoke();
+                    var close = closeButtons[offset];
+                    if (close != null) close.Invoke();
+                    else CloseHiddenChromeTab(window, items[active], items[first + offset], buttonCondition, resources);
                 }
             }
             catch (COMException) { }
@@ -85,6 +82,47 @@ internal static class TabSideCloser
                 Interlocked.Exchange(ref busy, 0);
             }
         });
+    }
+
+    private static UiInvoke FindClose(UiElement tab, bool explorer, UiCondition condition, List<object> resources)
+    {
+        var button = explorer ? Keep(resources, tab.FindFirst(Children, condition))
+            : FindChromeCloseButton(tab, condition, resources);
+        Guid iid = typeof(UiInvoke).GUID;
+        return button == null ? null : Keep(resources, button.GetCurrentPatternAs(InvokePattern, ref iid) as UiInvoke);
+    }
+
+    private static void CloseHiddenChromeTab(IntPtr window, UiElement original, UiElement target,
+        UiCondition condition, List<object> resources)
+    {
+        Guid iid = typeof(UiSelect).GUID;
+        var restore = Keep(resources, original.GetCurrentPatternAs(SelectionItemPattern, ref iid) as UiSelect);
+        var select = Keep(resources, target.GetCurrentPatternAs(SelectionItemPattern, ref iid) as UiSelect);
+        if (restore == null || select == null || !IsForeground(window) ||
+            !Equals(original.GetProperty(IsSelected), true)) return;
+
+        // Chrome hides the close button on narrow inactive tabs.
+        select.Select();
+        try
+        {
+            for (int attempt = 0; attempt < 8 && IsForeground(window); attempt++)
+            {
+                if (Equals(target.GetProperty(IsSelected), true))
+                {
+                    var close = FindClose(target, false, condition, resources);
+                    if (close != null)
+                    {
+                        if (IsForeground(window) && Equals(target.GetProperty(IsSelected), true)) close.Invoke();
+                        return;
+                    }
+                }
+                Thread.Sleep(20);
+            }
+        }
+        finally
+        {
+            if (IsForeground(window) && !Equals(original.GetProperty(IsSelected), true)) restore.Select();
+        }
     }
 
     private static UiElement FindChromeCloseButton(UiElement tab, UiCondition condition, List<object> resources)
@@ -130,3 +168,7 @@ internal interface UiElementArray
 [ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"),
     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface UiInvoke { void Invoke(); }
+
+[ComImport, Guid("a8efa66a-0fda-421a-9194-38021f3578ea"),
+    InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface UiSelect { void Select(); }
