@@ -106,32 +106,30 @@ internal static class ChromeParent
     private static bool FinishNavigation(UiAutomation automation, IntPtr window, int process,
         string originalAddress, string parent)
     {
-        UiElement focused = automation.GetFocusedElement();
-        if (focused == null) return false;
-        try
-        {
-            if (!IsAddressBar(focused, process) ||
-                !Equals(focused.GetProperty(ValueProperty), originalAddress) || !CanSend(window)) return false;
-            if (parent == null)
-            {
-                return false;
-            }
+        if (parent == null || !AddressIsFocused(automation, window, process, originalAddress)) return false;
 
-            ChromeAddressPaste.Start(parent, window);
-            for (int attempt = 0; attempt < 20; attempt++)
+        ChromeAddressPaste.Start(parent, originalAddress, window, process);
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            if (!CanSend(window)) return false;
+            string current;
+            if (!TryReadAddress(automation, process, out current)) return false;
+            if (current == parent && CanSend(window))
             {
-                if (!CanSend(window)) return false;
-                string current;
-                if (TryReadAddress(automation, process, out current) && current == parent && CanSend(window))
-                {
-                    Native.Press(OpenAddress);
-                    return true;
-                }
-                Thread.Sleep(25);
+                Native.Press(OpenAddress);
+                return true;
             }
+            if (current != originalAddress) return false;
+            Thread.Sleep(25);
         }
-        finally { Marshal.ReleaseComObject(focused); }
         return false;
+    }
+
+    internal static bool AddressIsFocused(UiAutomation automation, IntPtr window, int process, string address)
+    {
+        string current;
+        return CanSend(window) && TryReadAddress(automation, process, out current) &&
+            current == address && CanSend(window);
     }
 
     private static bool IsAddressBar(UiElement element, int process)
@@ -160,14 +158,26 @@ internal static class ChromeAddressPaste
 {
     private static readonly Keys[] Paste = { Keys.ControlKey, Keys.V };
 
-    internal static void Start(string address, IntPtr window)
+    internal static void Start(string address, string originalAddress, IntPtr window, int process)
     {
-        var apartment = new Thread(() => PasteFromClipboard(address, window));
+        var apartment = new Thread(delegate()
+        {
+            UiAutomation automation = null;
+            try
+            {
+                automation = WindowsAccessibility.Create();
+                PasteFromClipboard(address, originalAddress, window, process, automation);
+            }
+            catch (COMException) { }
+            catch (InvalidCastException) { }
+            finally { if (automation != null) Marshal.ReleaseComObject(automation); }
+        });
         apartment.SetApartmentState(ApartmentState.STA);
         apartment.Start();
     }
 
-    private static void PasteFromClipboard(string address, IntPtr window)
+    private static void PasteFromClipboard(string address, string originalAddress, IntPtr window,
+        int process, UiAutomation automation)
     {
         Application.OleRequired();
         var data = new DataObject();
@@ -180,12 +190,13 @@ internal static class ChromeAddressPaste
             data.SetData("CanUploadToCloudClipboard", false, preventSync);
             data.SetData("ExcludeClipboardContentFromMonitor", false, preventMonitor);
             ClipboardData temporary = data;
-            if (Native.GetForegroundWindow() != window || Native.ModifiersHeld() ||
+            if (!ChromeParent.AddressIsFocused(automation, window, process, originalAddress) ||
                 OleSetClipboard(temporary) != 0) return;
 
             try
             {
-                if (Native.GetForegroundWindow() != window || Native.ModifiersHeld()) return;
+                if (OleIsCurrentClipboard(temporary) != 0 ||
+                    !ChromeParent.AddressIsFocused(automation, window, process, originalAddress)) return;
                 // Keep the clipboard owner responsive while Chrome requests the text.
                 Native.Press(Paste);
                 var deadline = System.Diagnostics.Stopwatch.StartNew();
