@@ -108,7 +108,7 @@ internal static class Branding
     {
         const string themeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
         bool lightTaskbar = Equals(Registry.GetValue(themeKey, "SystemUsesLightTheme", 0), 1);
-        string resource = lightTaskbar ? "WheelGestures.TrayDark.ico" : "WheelGestures.TrayLight.ico";
+        string resource = lightTaskbar ? "Assets.TrayDark.ico" : "Assets.TrayLight.ico";
         using (Stream stream = typeof(Branding).Assembly.GetManifestResourceStream(resource))
         {
             return new Icon(stream, SystemInformation.SmallIconSize);
