@@ -10,7 +10,6 @@ internal static class TabActions
     private const int AutomationId = 30011, ControlType = 30003, Name = 30005;
     private const int IsSelected = 30079, InvokePattern = 10000, SelectionItemPattern = 10010;
     private const int Tab = 50018, TabItem = 50019, Button = 50000;
-    private static readonly Keys[] OpenContextMenu = { Keys.ShiftKey, Keys.F10 };
     private static readonly Keys[] NewTab = { Keys.ControlKey, Keys.T };
     private static int busy;
     private static int duplicating;
@@ -18,61 +17,99 @@ internal static class TabActions
     internal static void DuplicateExplorerTab(IntPtr window)
     {
         if (Interlocked.Exchange(ref duplicating, 1) != 0) return;
-        ThreadPool.QueueUserWorkItem(delegate
+        var worker = new Thread(delegate()
         {
-            var resources = new List<object>();
+            object shell = null, windows = null;
             try
             {
                 if (!IsForeground(window)) return;
-                var automation = Keep(resources, WindowsAccessibility.Create());
-                var root = Keep(resources, automation.ElementFromHandle(window));
-                if (root == null) return;
-                var strip = Keep(resources, root.FindFirst(Descendants,
-                    Keep(resources, automation.CreatePropertyCondition(AutomationId, "TabListView"))));
-                if (strip == null)
+                var existing = new HashSet<IntPtr>();
+                IntPtr original = Native.FindWindowEx(window, IntPtr.Zero, "ShellTabWindowClass", null);
+                for (IntPtr tab = original; tab != IntPtr.Zero;
+                    tab = Native.FindWindowEx(window, tab, "ShellTabWindowClass", null)) existing.Add(tab);
+
+                shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true));
+                windows = ((dynamic)shell).Windows();
+                object browser = FindExplorerBrowser(windows, window, original);
+                string location = null;
+                if (browser != null)
                 {
-                    if (IsForeground(window)) Native.Press(NewTab);
-                    return;
+                    try { location = ((dynamic)browser).LocationURL as string; }
+                    finally { Marshal.ReleaseComObject(browser); }
                 }
 
-                var selected = Keep(resources, strip.FindFirst(Children,
-                    Keep(resources, automation.CreatePropertyCondition(IsSelected, true))));
-                if (selected == null || !IsForeground(window)) return;
-                selected.SetFocus();
-                const int HasKeyboardFocus = 30008, MenuItem = 50011, IsOffscreen = 30022;
-                for (int attempt = 0; attempt < 8 && IsForeground(window) &&
-                    !Equals(selected.GetProperty(HasKeyboardFocus), true); attempt++) Thread.Sleep(25);
-                if (!IsForeground(window) || !Equals(selected.GetProperty(HasKeyboardFocus), true) ||
-                    !Equals(selected.GetProperty(IsSelected), true)) return;
+                if (!IsForeground(window) ||
+                    Native.FindWindowEx(window, IntPtr.Zero, "ShellTabWindowClass", null) != original) return;
+                Native.Press(NewTab);
+                Uri folder;
+                if (!Uri.TryCreate(location, UriKind.Absolute, out folder) || !folder.IsFile) return;
 
-                var menuItem = Keep(resources, automation.CreatePropertyCondition(ControlType, MenuItem));
-                Native.Press(OpenContextMenu);
-                for (int attempt = 0; attempt < 12 && IsForeground(window); attempt++)
+                for (int attempt = 0; attempt < 40 && IsForeground(window); attempt++)
                 {
-                    var items = Keep(resources, root.FindAll(Descendants, menuItem));
-                    for (int i = 0; items != null && i < items.Length; i++)
+                    IntPtr current = Native.FindWindowEx(window, IntPtr.Zero, "ShellTabWindowClass", null);
+                    if (current != IntPtr.Zero && !existing.Contains(current))
                     {
-                        var item = Keep(resources, items.GetElement(i));
-                        if (!Equals(item.GetProperty(IsOffscreen), false)) continue;
-                        string name = item.GetProperty(Name) as string;
-                        if (name != "タブを複製" && name != "Duplicate tab") continue;
-                        Guid iid = typeof(UiInvoke).GUID;
-                        var invoke = Keep(resources, item.GetCurrentPatternAs(InvokePattern, ref iid) as UiInvoke);
-                        if (invoke != null && IsForeground(window) && Equals(selected.GetProperty(IsSelected), true))
-                            invoke.Invoke();
-                        return;
+                        browser = FindExplorerBrowser(windows, window, current);
+                        if (browser != null)
+                        {
+                            try
+                            {
+                                if (IsForeground(window) &&
+                                    Native.FindWindowEx(window, IntPtr.Zero, "ShellTabWindowClass", null) == current)
+                                    ((dynamic)browser).Navigate2(folder.AbsoluteUri);
+                            }
+                            finally { Marshal.ReleaseComObject(browser); }
+                            return;
+                        }
                     }
                     Thread.Sleep(25);
                 }
             }
             catch (COMException) { }
             catch (InvalidCastException) { }
+            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
             finally
             {
-                for (int i = resources.Count - 1; i >= 0; i--) Marshal.ReleaseComObject(resources[i]);
+                if (windows != null) Marshal.ReleaseComObject(windows);
+                if (shell != null) Marshal.ReleaseComObject(shell);
                 Interlocked.Exchange(ref duplicating, 0);
             }
         });
+        worker.IsBackground = true;
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+    }
+
+    private static object FindExplorerBrowser(object windows, IntPtr window, IntPtr tab)
+    {
+        if (tab == IntPtr.Zero) return null;
+        dynamic collection = windows;
+        int count = collection.Count;
+        for (int i = 0; i < count; i++)
+        {
+            object entry = collection.Item(i);
+            if (entry == null) continue;
+            bool matched = false;
+            try
+            {
+                if (((dynamic)entry).HWND != window.ToInt64()) continue;
+                var provider = entry as BrowserServiceProvider;
+                if (provider == null) continue;
+                Guid service = typeof(BrowserWindow).GUID;
+                Guid iid = typeof(BrowserWindow).GUID;
+                BrowserWindow browser;
+                if (provider.QueryService(ref service, ref iid, out browser) < 0 || browser == null) continue;
+                try
+                {
+                    IntPtr handle;
+                    matched = browser.GetWindow(out handle) >= 0 && handle == tab;
+                    if (matched) return entry;
+                }
+                finally { Marshal.ReleaseComObject(browser); }
+            }
+            finally { if (!matched) Marshal.ReleaseComObject(entry); }
+        }
+        return null;
     }
 
     internal static void Close(IntPtr window, GestureApp app, bool right)
@@ -236,3 +273,19 @@ internal interface UiInvoke { void Invoke(); }
 [ComImport, Guid("a8efa66a-0fda-421a-9194-38021f3578ea"),
     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface UiSelect { void Select(); }
+
+[ComImport, Guid("6d5140c1-7436-11ce-8034-00aa006009fa"),
+    InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface BrowserServiceProvider
+{
+    [PreserveSig]
+    int QueryService(ref Guid service, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out BrowserWindow browser);
+}
+
+[ComImport, Guid("000214e2-0000-0000-c000-000000000046"),
+    InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface BrowserWindow
+{
+    [PreserveSig]
+    int GetWindow(out IntPtr window);
+}

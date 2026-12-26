@@ -584,7 +584,7 @@ internal static class Native
     private static extern IntPtr GetShellWindow();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string windowClass, string title);
+    internal static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string windowClass, string title);
 
     internal static bool IsDesktop(IntPtr window)
     {
