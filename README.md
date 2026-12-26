@@ -2,9 +2,11 @@
 
 Windows 11 向けのポータブルなマウスジェスチャーアプリです。かざぐるマウスをリスペクトし、軽快な操作感を目指しています。Chrome、エクスプローラー、デスクトップで右ボタンを使った操作を割り当てられます。
 
+**[ZIP をダウンロード（Windows 11 x64）](https://github.com/youce23/kurukuru-mouse/releases/latest/download/KurukuruMouse-win-x64.zip)**
+
 ## 使い方
 
-1. ZIP で入手した場合は、書き込み可能なフォルダーにすべて展開します。実行ファイルが手元にない場合は、[最新リリース](https://github.com/youce23/kurukuru-mouse/releases/latest)から `KurukuruMouse.exe` を入手し、書き込み可能なフォルダーに置きます。
+1. ZIP を書き込み可能なフォルダーに展開します。EXE 単体で入手した場合は、そのフォルダーに置きます。
 2. `KurukuruMouse.exe` を起動します。インストールは不要です。
 3. 通知領域のくるくるマウスのアイコンをダブルクリックして設定を開きます。「Chrome」や「エクスプローラー」などのタブで割り当てを変更できます。「追加…」で `U`（上）、`D`（下）、`L`（左）、`R`（右）を組み合わせたジェスチャーを登録できます。
 
