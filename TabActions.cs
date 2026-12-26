@@ -56,7 +56,7 @@ internal static class TabActions
                             {
                                 if (IsForeground(window) &&
                                     Native.FindWindowEx(window, IntPtr.Zero, "ShellTabWindowClass", null) == current)
-                                    ((dynamic)browser).Navigate2(folder.AbsoluteUri);
+                                    ((dynamic)browser).Navigate2(folder.LocalPath);
                             }
                             finally { Marshal.ReleaseComObject(browser); }
                             return;
