@@ -149,7 +149,7 @@ internal sealed class Tray : ApplicationContext
     private GestureApp targetApp;
     private bool desktop, swallowLeft, usedChord, leftWasHeld, rightDragActive;
     private bool rightDragQueued;
-    private bool wheelAvailable;
+    private bool waitForChord;
     private IntPtr desktopForeground;
     private int wheelRemainder;
 
@@ -319,14 +319,16 @@ internal sealed class Tray : ApplicationContext
             target = window;
             activeSettings = settings;
             stroke = new Stroke(mouse.Location, mouse.Time);
-            wheelAvailable = !desktop && !leftWasHeld &&
+            bool wheelAvailable = !desktop &&
                 (HasBinding(activeSettings, AppGestures.RightWheelUp) ||
                 HasBinding(activeSettings, AppGestures.RightWheelDown));
+            waitForChord = !leftWasHeld &&
+                (wheelAvailable || HasBinding(activeSettings, AppGestures.RightThenLeft));
             if (!leftWasHeld)
             {
                 trail.Begin(mouse.Location, desktop ? foreground : target, activeSettings);
-                // A held button on its own should leave the wheel chord available.
-                if (!wheelAvailable)
+                // Keep button and wheel chords available until the pointer starts a drag.
+                if (!waitForChord)
                 {
                     rightDragTimer.Interval = (int)activeSettings.Timeout + 1;
                     rightDragTimer.Start();
@@ -342,7 +344,7 @@ internal sealed class Tray : ApplicationContext
         {
             if (!canTrack)
             {
-                if (!wheelAvailable || stroke.OutsideDragArea(mouse.Location, dragArea)) QueueRightDrag();
+                if (!waitForChord || stroke.OutsideDragArea(mouse.Location, dragArea)) QueueRightDrag();
                 return false;
             }
             stroke.Move(mouse.Location, activeSettings.Distance);
@@ -364,9 +366,8 @@ internal sealed class Tray : ApplicationContext
             stroke = null;
             return true;
         }
-        if (leftWasHeld || stroke.Directions.Length != 0) return false;
-        if (message == Wheel && wheelAvailable && !rightDragQueued) return HandleWheel(mouse);
-        if (!canTrack) return false;
+        if (leftWasHeld || stroke.Directions.Length != 0 || rightDragQueued) return false;
+        if (message == Wheel && !desktop) return HandleWheel(mouse);
         if (message == LeftDown && IsTarget(target, mouse.Location, desktop, desktopForeground) &&
             !Native.ModifiersHeld() && HasBinding(activeSettings, AppGestures.RightThenLeft))
         {
