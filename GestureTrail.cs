@@ -53,17 +53,18 @@ internal sealed class GestureTrail : IDisposable
         }
         if (!dirty) return;
         dirty = false;
+        // Leave the last displayed frame in place if this one cannot be drawn.
         try
         {
             Point origin;
             using (Bitmap frame = DrawPath(points, settings.TrailWidth,
                 recognized ? settings.ValidTrailColor : settings.InvalidTrailColor, out origin))
             {
-                if (frame == null || !overlay.Present(frame, origin)) overlay.Hide();
+                if (frame != null) overlay.Present(frame, origin);
             }
         }
-        catch (ExternalException) { End(); }
-        catch (OutOfMemoryException) { End(); }
+        catch (ExternalException) { }
+        catch (OutOfMemoryException) { }
     }
 
     internal static Bitmap DrawPath(List<Point> points, int width, Color color, out Point origin)
@@ -92,20 +93,28 @@ internal sealed class GestureTrail : IDisposable
             path[i] = new Point(points[i].X - origin.X, points[i].Y - origin.Y);
 
         var bitmap = new Bitmap(frameWidth, frameHeight, PixelFormat.Format32bppPArgb);
-        using (Graphics graphics = Graphics.FromImage(bitmap))
-        using (var outline = new Pen(Color.FromArgb(190, 25, 25, 25), width + 2))
-        using (var stroke = new Pen(color, width))
+        try
         {
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            foreach (Pen pen in new[] { outline, stroke })
+            using (Graphics graphics = Graphics.FromImage(bitmap))
+            using (var outline = new Pen(Color.FromArgb(190, 25, 25, 25), width + 2))
+            using (var stroke = new Pen(color, width))
             {
-                pen.StartCap = LineCap.Round;
-                pen.EndCap = LineCap.Round;
-                pen.LineJoin = LineJoin.Round;
-                graphics.DrawLines(pen, path);
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                foreach (Pen pen in new[] { outline, stroke })
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    pen.LineJoin = LineJoin.Round;
+                    graphics.DrawLines(pen, path);
+                }
             }
+            return bitmap;
         }
-        return bitmap;
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
     }
 
     internal void End()
@@ -133,7 +142,7 @@ internal sealed class TrailWindow : NativeWindow
     private const int ToolWindow = 0x80, Topmost = 0x8;
     private bool visible;
 
-    internal bool Present(Bitmap bitmap, Point position)
+    internal void Present(Bitmap bitmap, Point position)
     {
         if (Handle == IntPtr.Zero)
         {
@@ -146,24 +155,23 @@ internal sealed class TrailWindow : NativeWindow
         }
 
         IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
-        if (dc == IntPtr.Zero) return false;
+        if (dc == IntPtr.Zero) return;
         IntPtr surface = IntPtr.Zero, previous = IntPtr.Zero;
         try
         {
             surface = bitmap.GetHbitmap(Color.FromArgb(0));
             previous = SelectObject(dc, surface);
-            if (previous == IntPtr.Zero || previous == new IntPtr(-1)) return false;
+            if (previous == IntPtr.Zero || previous == new IntPtr(-1)) return;
             var size = bitmap.Size;
             var source = Point.Empty;
             var blend = new Blend { Opacity = 255, AlphaFormat = 1 };
             if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref position, ref size, dc,
-                ref source, 0, ref blend, 2)) return false;
+                ref source, 0, ref blend, 2)) return;
             if (!visible)
             {
                 ShowWindow(Handle, 8); // SW_SHOWNA
                 visible = true;
             }
-            return true;
         }
         finally
         {
