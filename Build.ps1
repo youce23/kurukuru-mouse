@@ -7,5 +7,5 @@ $iconOptions = @(
     "/resource:$assets\TrayLight.ico,Assets.TrayLight.ico"
     "/resource:$assets\TrayDark.ico,Assets.TrayDark.ico"
 )
-& $compiler @iconOptions /nologo /warnaserror+ /optimize+ /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$PSScriptRoot\$OutputName" "$PSScriptRoot\Main.cs" "$PSScriptRoot\Taskbar.cs" "$PSScriptRoot\GestureTrail.cs" "$PSScriptRoot\Preferences.cs" "$PSScriptRoot\AppGestures.cs" "$PSScriptRoot\ChromeParent.cs" "$PSScriptRoot\TabSideCloser.cs"
+& $compiler @iconOptions /nologo /warnaserror+ /optimize+ /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$PSScriptRoot\$OutputName" "$PSScriptRoot\Main.cs" "$PSScriptRoot\Taskbar.cs" "$PSScriptRoot\GestureTrail.cs" "$PSScriptRoot\Preferences.cs" "$PSScriptRoot\AppGestures.cs" "$PSScriptRoot\ChromeParent.cs" "$PSScriptRoot\TabActions.cs"
 if ($LASTEXITCODE -ne 0) { throw "csc.exe exited with code $LASTEXITCODE" }

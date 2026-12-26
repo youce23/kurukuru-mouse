@@ -7,7 +7,7 @@ internal enum GestureApp { OtherBrowser, Chrome, Explorer }
 internal enum GestureAction
 {
     Disabled, Back, Forward, Refresh, CloseTab, NewTab, PreviousTab, NextTab, ParentFolder,
-    Default, ParentUrlPath, CloseTabsLeft, CloseTabsRight
+    Default, ParentUrlPath, CloseTabsLeft, CloseTabsRight, NewWindow
 }
 
 internal sealed class GestureCommand
@@ -41,6 +41,7 @@ internal static class AppGestures
         new GestureCommand(GestureAction.Refresh, "更新", null, Keys.F5),
         new GestureCommand(GestureAction.CloseTab, "現在のタブを閉じる", null, Keys.ControlKey, Keys.W),
         new GestureCommand(GestureAction.NewTab, "新しいタブ", null, Keys.ControlKey, Keys.T),
+        new GestureCommand(GestureAction.NewWindow, "新しいウィンドウ", GestureApp.Explorer, Keys.ControlKey, Keys.N),
         new GestureCommand(GestureAction.PreviousTab, "前のタブ", null, Keys.ControlKey, Keys.ShiftKey, Keys.Tab),
         new GestureCommand(GestureAction.NextTab, "次のタブ", null, Keys.ControlKey, Keys.Tab),
         new GestureCommand(GestureAction.ParentFolder, "親フォルダーへ移動", GestureApp.Explorer, Keys.Menu, Keys.Up),

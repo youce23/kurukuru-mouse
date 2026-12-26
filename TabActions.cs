@@ -2,14 +2,78 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
 
-internal static class TabSideCloser
+internal static class TabActions
 {
     private const int Children = 2, Descendants = 4;
     private const int AutomationId = 30011, ControlType = 30003, Name = 30005;
     private const int IsSelected = 30079, InvokePattern = 10000, SelectionItemPattern = 10010;
     private const int Tab = 50018, TabItem = 50019, Button = 50000;
+    private static readonly Keys[] OpenContextMenu = { Keys.ShiftKey, Keys.F10 };
+    private static readonly Keys[] NewTab = { Keys.ControlKey, Keys.T };
     private static int busy;
+    private static int duplicating;
+
+    internal static void DuplicateExplorerTab(IntPtr window)
+    {
+        if (Interlocked.Exchange(ref duplicating, 1) != 0) return;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            var resources = new List<object>();
+            try
+            {
+                if (!IsForeground(window)) return;
+                var automation = Keep(resources, WindowsAccessibility.Create());
+                var root = Keep(resources, automation.ElementFromHandle(window));
+                if (root == null) return;
+                var strip = Keep(resources, root.FindFirst(Descendants,
+                    Keep(resources, automation.CreatePropertyCondition(AutomationId, "TabListView"))));
+                if (strip == null)
+                {
+                    if (IsForeground(window)) Native.Press(NewTab);
+                    return;
+                }
+
+                var selected = Keep(resources, strip.FindFirst(Children,
+                    Keep(resources, automation.CreatePropertyCondition(IsSelected, true))));
+                if (selected == null || !IsForeground(window)) return;
+                selected.SetFocus();
+                const int HasKeyboardFocus = 30008, MenuItem = 50011, IsOffscreen = 30022;
+                for (int attempt = 0; attempt < 8 && IsForeground(window) &&
+                    !Equals(selected.GetProperty(HasKeyboardFocus), true); attempt++) Thread.Sleep(25);
+                if (!IsForeground(window) || !Equals(selected.GetProperty(HasKeyboardFocus), true) ||
+                    !Equals(selected.GetProperty(IsSelected), true)) return;
+
+                var menuItem = Keep(resources, automation.CreatePropertyCondition(ControlType, MenuItem));
+                Native.Press(OpenContextMenu);
+                for (int attempt = 0; attempt < 12 && IsForeground(window); attempt++)
+                {
+                    var items = Keep(resources, root.FindAll(Descendants, menuItem));
+                    for (int i = 0; items != null && i < items.Length; i++)
+                    {
+                        var item = Keep(resources, items.GetElement(i));
+                        if (!Equals(item.GetProperty(IsOffscreen), false)) continue;
+                        string name = item.GetProperty(Name) as string;
+                        if (name != "タブを複製" && name != "Duplicate tab") continue;
+                        Guid iid = typeof(UiInvoke).GUID;
+                        var invoke = Keep(resources, item.GetCurrentPatternAs(InvokePattern, ref iid) as UiInvoke);
+                        if (invoke != null && IsForeground(window) && Equals(selected.GetProperty(IsSelected), true))
+                            invoke.Invoke();
+                        return;
+                    }
+                    Thread.Sleep(25);
+                }
+            }
+            catch (COMException) { }
+            catch (InvalidCastException) { }
+            finally
+            {
+                for (int i = resources.Count - 1; i >= 0; i--) Marshal.ReleaseComObject(resources[i]);
+                Interlocked.Exchange(ref duplicating, 0);
+            }
+        });
+    }
 
     internal static void Close(IntPtr window, GestureApp app, bool right)
     {

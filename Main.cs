@@ -462,8 +462,10 @@ internal sealed class Tray : ApplicationContext
                 if (command != null)
                 {
                     if (command.Action == GestureAction.ParentUrlPath) ChromeParent.Open(window);
+                    else if (command.Action == GestureAction.NewTab && app == GestureApp.Explorer)
+                        TabActions.DuplicateExplorerTab(window);
                     else if (command.Action == GestureAction.CloseTabsLeft || command.Action == GestureAction.CloseTabsRight)
-                        TabSideCloser.Close(window, app, command.Action == GestureAction.CloseTabsRight);
+                        TabActions.Close(window, app, command.Action == GestureAction.CloseTabsRight);
                     else Native.Press(command.Keys);
                 }
                 if (action != DesktopAction.None)
