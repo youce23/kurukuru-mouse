@@ -80,6 +80,12 @@ internal sealed class Stroke
         return unchecked(time - startedAt);
     }
 
+    internal bool OutsideDragArea(Native.Point point, Size area)
+    {
+        return Math.Abs(point.X - anchor.X) >= Math.Max(1, area.Width / 2) ||
+            Math.Abs(point.Y - anchor.Y) >= Math.Max(1, area.Height / 2);
+    }
+
     internal bool Move(Native.Point point, int threshold)
     {
         int dx = point.X - anchor.X;
@@ -125,6 +131,7 @@ internal sealed class Tray : ApplicationContext
     private readonly Control dispatcher = new Control();
     private readonly GestureTrail trail = new GestureTrail();
     private readonly System.Windows.Forms.Timer rightDragTimer = new System.Windows.Forms.Timer();
+    private readonly Size dragArea = SystemInformation.DragSize;
     private readonly NotifyIcon icon;
     private readonly Icon trayArtwork;
     private readonly ToolStripMenuItem pause;
@@ -142,6 +149,7 @@ internal sealed class Tray : ApplicationContext
     private GestureApp targetApp;
     private bool desktop, swallowLeft, usedChord, leftWasHeld, rightDragActive;
     private bool rightDragQueued;
+    private bool wheelAvailable;
     private IntPtr desktopForeground;
     private int wheelRemainder;
 
@@ -311,11 +319,18 @@ internal sealed class Tray : ApplicationContext
             target = window;
             activeSettings = settings;
             stroke = new Stroke(mouse.Location, mouse.Time);
+            wheelAvailable = !desktop && !leftWasHeld &&
+                (HasBinding(activeSettings, AppGestures.RightWheelUp) ||
+                HasBinding(activeSettings, AppGestures.RightWheelDown));
             if (!leftWasHeld)
             {
                 trail.Begin(mouse.Location, desktop ? foreground : target, activeSettings);
-                rightDragTimer.Interval = (int)activeSettings.Timeout + 1;
-                rightDragTimer.Start();
+                // A held button on its own should leave the wheel chord available.
+                if (!wheelAvailable)
+                {
+                    rightDragTimer.Interval = (int)activeSettings.Timeout + 1;
+                    rightDragTimer.Start();
+                }
             }
             usedChord = false;
             wheelRemainder = 0;
@@ -327,7 +342,7 @@ internal sealed class Tray : ApplicationContext
         {
             if (!canTrack)
             {
-                QueueRightDrag();
+                if (!wheelAvailable || stroke.OutsideDragArea(mouse.Location, dragArea)) QueueRightDrag();
                 return false;
             }
             stroke.Move(mouse.Location, activeSettings.Distance);
@@ -349,7 +364,9 @@ internal sealed class Tray : ApplicationContext
             stroke = null;
             return true;
         }
-        if (!canTrack || leftWasHeld || stroke.Directions.Length != 0) return false;
+        if (leftWasHeld || stroke.Directions.Length != 0) return false;
+        if (message == Wheel && wheelAvailable && !rightDragQueued) return HandleWheel(mouse);
+        if (!canTrack) return false;
         if (message == LeftDown && IsTarget(target, mouse.Location, desktop, desktopForeground) &&
             !Native.ModifiersHeld() && HasBinding(activeSettings, AppGestures.RightThenLeft))
         {
@@ -360,27 +377,27 @@ internal sealed class Tray : ApplicationContext
             QueueInput(mouse.Location, AppGestures.RightThenLeft);
             return true;
         }
-        if (message == Wheel && !desktop)
-        {
-            int delta = unchecked((short)(mouse.ButtonData >> 16));
-            if (delta == 0) return false;
-            string gesture = delta > 0 ? AppGestures.RightWheelUp : AppGestures.RightWheelDown;
-            if (!HasBinding(activeSettings, gesture) || !IsTarget(target, mouse.Location, false, IntPtr.Zero) ||
-                Native.ModifiersHeld())
-                return false;
-            usedChord = true;
-            rightDragTimer.Stop();
-            trail.End();
-            if (Math.Sign(wheelRemainder) != Math.Sign(delta)) wheelRemainder = 0;
-            wheelRemainder += delta;
-            while (Math.Abs(wheelRemainder) >= 120)
-            {
-                QueueInput(mouse.Location, gesture);
-                wheelRemainder -= Math.Sign(wheelRemainder) * 120;
-            }
-            return true;
-        }
         return false;
+    }
+
+    private bool HandleWheel(Native.MouseData mouse)
+    {
+        int delta = unchecked((short)(mouse.ButtonData >> 16));
+        if (delta == 0) return false;
+        string gesture = delta > 0 ? AppGestures.RightWheelUp : AppGestures.RightWheelDown;
+        if (!HasBinding(activeSettings, gesture) || !IsTarget(target, mouse.Location, false, IntPtr.Zero) ||
+            Native.ModifiersHeld()) return false;
+        usedChord = true;
+        rightDragTimer.Stop();
+        trail.End();
+        if (Math.Sign(wheelRemainder) != Math.Sign(delta)) wheelRemainder = 0;
+        wheelRemainder += delta;
+        while (Math.Abs(wheelRemainder) >= 120)
+        {
+            QueueInput(mouse.Location, gesture);
+            wheelRemainder -= Math.Sign(wheelRemainder) * 120;
+        }
+        return true;
     }
 
     private void QueueRightDrag()
